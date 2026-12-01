@@ -773,3 +773,120 @@ function getDashboardStats(): array {
         'month_income'   => $monthIncome,
     ];
 }
+
+// ============================================================
+// Persistent Pending Order Helpers (Survives leaving checkout / session reset)
+// ============================================================
+function setPendingOrderCookie(int $orderId, string $orderNumber): void {
+    if ($orderId <= 0 || $orderNumber === '') return;
+    $value   = $orderId . '|' . $orderNumber;
+    $isHttps = (!empty($_SERVER['HTTPS']) && $_SERVER['HTTPS'] !== 'off') || (defined('IS_VERCEL') && IS_VERCEL);
+    $_COOKIE['ashbab_pending_order'] = $value;
+    if (!headers_sent()) {
+        setcookie('ashbab_pending_order', $value, [
+            'expires'  => time() + 86400, // 24 hours
+            'path'     => '/',
+            'secure'   => $isHttps,
+            'httponly' => true,
+            'samesite' => 'Lax',
+        ]);
+    }
+}
+
+function clearPendingOrderCookie(): void {
+    unset($_COOKIE['ashbab_pending_order']);
+    $isHttps = (!empty($_SERVER['HTTPS']) && $_SERVER['HTTPS'] !== 'off') || (defined('IS_VERCEL') && IS_VERCEL);
+    if (!headers_sent()) {
+        setcookie('ashbab_pending_order', '', [
+            'expires'  => time() - 3600,
+            'path'     => '/',
+            'secure'   => $isHttps,
+            'httponly' => true,
+            'samesite' => 'Lax',
+        ]);
+    }
+}
+
+function restoreCartFromOrder(int $orderId): void {
+    if ($orderId <= 0 || !empty($_SESSION['cart'])) return;
+    $items = db()->fetchAll("SELECT menu_id, quantity FROM order_items WHERE order_id = ?", [$orderId]);
+    if (empty($items)) return;
+    $_SESSION['cart'] = [];
+    foreach ($items as $it) {
+        $mid = (int)$it['menu_id'];
+        $qty = max(1, (int)$it['quantity']);
+        if ($mid > 0) {
+            $_SESSION['cart'][$mid] = ['quantity' => $qty];
+        }
+    }
+}
+
+function getActivePendingOrder(bool $restoreCart = true): ?array {
+    ensureOrderSubmittedColumn();
+
+    $order = null;
+
+    // 1. Check PHP session first
+    $sessionOrderId = isset($_SESSION['pending_order_id']) ? (int)$_SESSION['pending_order_id'] : 0;
+    if ($sessionOrderId > 0) {
+        $order = db()->fetch("SELECT * FROM orders WHERE id = ?", [$sessionOrderId]);
+    }
+
+    // 2. Fallback to persistent cookie (survives closing tab / switching apps / session expiry)
+    if (!$order && !empty($_COOKIE['ashbab_pending_order'])) {
+        $parts = explode('|', (string)$_COOKIE['ashbab_pending_order'], 2);
+        if (count($parts) === 2) {
+            $cid = (int)$parts[0];
+            $cnum = trim($parts[1]);
+            if ($cid > 0 && $cnum !== '') {
+                $order = db()->fetch(
+                    "SELECT * FROM orders WHERE id = ? AND order_number = ?",
+                    [$cid, $cnum]
+                );
+            }
+        }
+    }
+
+    // 3. Fallback to explicit POST/GET resume pair (id + order_number from client localStorage)
+    if (!$order) {
+        $reqId  = (int)($_POST['pending_order_id'] ?? $_GET['resume_id'] ?? 0);
+        $reqNum = trim((string)($_POST['pending_order_number'] ?? $_GET['resume_order'] ?? ''));
+        if ($reqId > 0 && $reqNum !== '') {
+            $order = db()->fetch(
+                "SELECT * FROM orders WHERE id = ? AND order_number = ?",
+                [$reqId, $reqNum]
+            );
+        }
+    }
+
+    if (!$order) {
+        return null;
+    }
+
+    // Only treat as active checkout order if NOT yet submitted and NOT cancelled/rejected
+    $isSubmitted = (int)($order['is_submitted'] ?? 1) === 1;
+    if (
+        $isSubmitted ||
+        $order['order_status'] === 'cancelled' ||
+        $order['payment_status'] === 'rejected'
+    ) {
+        return null;
+    }
+
+    // Sync session & persistent cookie + restore cart items if session cart was lost
+    $_SESSION['pending_order_id'] = (int)$order['id'];
+    setPendingOrderCookie((int)$order['id'], (string)$order['order_number']);
+
+    if (!isset($_SESSION['my_orders'])) {
+        $_SESSION['my_orders'] = [];
+    }
+    if (!in_array($order['order_number'], $_SESSION['my_orders'], true)) {
+        $_SESSION['my_orders'][] = $order['order_number'];
+    }
+
+    if ($restoreCart && empty($_SESSION['cart'])) {
+        restoreCartFromOrder((int)$order['id']);
+    }
+
+    return $order;
+}

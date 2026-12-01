@@ -12,11 +12,39 @@ if ($_SERVER['REQUEST_METHOD'] !== 'POST') {
 if (!verifyCSRF($_POST['csrf_token'] ?? '')) {
     jsonResponse(['success' => false, 'message' => 'Token tidak valid'], 403);
 }
+ensureOrderSubmittedColumn();
+
+// Recover active pending order from session / persistent cookie / form hidden fields
+$order = getActivePendingOrder(true);
+
+// If no active order was found, check if the previously referenced order was rejected/cancelled
+if (!$order) {
+    $checkId = isset($_SESSION['pending_order_id']) ? (int)$_SESSION['pending_order_id'] : (int)($_POST['pending_order_id'] ?? 0);
+    if ($checkId <= 0 && !empty($_COOKIE['ashbab_pending_order'])) {
+        $parts = explode('|', (string)$_COOKIE['ashbab_pending_order'], 2);
+        $checkId = (int)($parts[0] ?? 0);
+    }
+    if ($checkId > 0) {
+        $prev = db()->fetch("SELECT * FROM orders WHERE id=?", [$checkId]);
+        if ($prev && ($prev['payment_status'] === 'rejected' || $prev['order_status'] === 'cancelled')) {
+            unset($_SESSION['pending_order_id']);
+            clearPendingOrderCookie();
+            jsonResponse([
+                'success'        => true,
+                'payment_status' => 'rejected',
+                'order_status'   => $prev['order_status'],
+                'order_number'   => $prev['order_number'],
+                'order_id'       => (int)$prev['id'],
+            ]);
+        }
+        unset($_SESSION['pending_order_id']);
+        clearPendingOrderCookie();
+    }
+}
+
 if (empty($_SESSION['cart'])) {
     jsonResponse(['success' => false, 'message' => 'Keranjang kosong']);
 }
-
-ensureOrderSubmittedColumn();
 
 $rawName     = clean($_POST['customer_name'] ?? '');
 $rawPhone    = clean($_POST['phone']         ?? '');
@@ -54,27 +82,6 @@ if (empty($cartItems)) {
 
 $tax   = $subtotal * ($taxPct / 100);
 $total = $subtotal + $tax;
-
-$pendingId = isset($_SESSION['pending_order_id']) ? (int)$_SESSION['pending_order_id'] : 0;
-$order     = null;
-
-if ($pendingId > 0) {
-    $order = db()->fetch("SELECT * FROM orders WHERE id=?", [$pendingId]);
-    if (!$order || $order['order_status'] === 'cancelled' || $order['payment_status'] === 'rejected') {
-        if ($order && ($order['payment_status'] === 'rejected' || $order['order_status'] === 'cancelled')) {
-            unset($_SESSION['pending_order_id']);
-            jsonResponse([
-                'success'        => true,
-                'payment_status' => 'rejected',
-                'order_status'   => $order['order_status'],
-                'order_number'   => $order['order_number'],
-                'order_id'       => $order['id'],
-            ]);
-        }
-        unset($_SESSION['pending_order_id']);
-        $order = null;
-    }
-}
 
 try {
     if (!$order) {
@@ -119,6 +126,7 @@ try {
         $pdo->commit();
 
         $_SESSION['pending_order_id'] = $orderId;
+        setPendingOrderCookie($orderId, $orderNumber);
         if (!isset($_SESSION['my_orders'])) {
             $_SESSION['my_orders'] = [];
         }

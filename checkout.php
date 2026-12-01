@@ -92,9 +92,48 @@ if (isset($_GET['download_qris']) && !empty($settings['qris_image'])) {
     redirect(assetUrl($qrisPath));
 }
 
-// Redirect if cart empty
+// Restore active pending order (from session, persistent cookie, or localStorage resume params)
+$pendingOrder = getActivePendingOrder(true);
+
+// If cart is still empty, check client localStorage once before redirecting to menu.php
 if (empty($_SESSION['cart'])) {
+    if (!isset($_GET['resume_checked'])) {
+        $menuUrl     = APP_URL . '/menu.php';
+        $checkoutUrl = APP_URL . '/checkout.php';
+        echo '<!DOCTYPE html><html lang="id"><head><meta charset="UTF-8"><title>Memuat Checkout...</title></head><body style="background:#0a0a0a;color:#fff;font-family:sans-serif;display:flex;align-items:center;justify-content:center;min-height:100vh;margin:0"><script>';
+        echo 'try{var s=localStorage.getItem("ashbab_pending_order");if(s){var d=JSON.parse(s);if(d&&d.id&&d.order_number){window.location.replace(' . json_encode($checkoutUrl) . '+"?resume_id="+encodeURIComponent(d.id)+"&resume_order="+encodeURIComponent(d.order_number)+"&resume_checked=1");throw "redirecting";}}}catch(e){if(e==="redirecting")throw e;}';
+        echo 'window.location.replace(' . json_encode($menuUrl) . ');';
+        echo '</script></body></html>';
+        exit;
+    }
     redirect(APP_URL . '/menu.php');
+}
+
+// Pre-fill customer details from active pending order if available
+$savedName  = '';
+$savedPhone = '';
+$savedTable = '';
+$savedNotes = $_SESSION['order_notes'] ?? '';
+$isAlreadyConfirmed = false;
+$pendingOrderId     = 0;
+$pendingOrderNumber = '';
+
+if ($pendingOrder) {
+    $pendingOrderId     = (int)$pendingOrder['id'];
+    $pendingOrderNumber = (string)$pendingOrder['order_number'];
+    if (!empty($pendingOrder['customer_name']) && $pendingOrder['customer_name'] !== 'Pelanggan QRIS') {
+        $savedName = (string)$pendingOrder['customer_name'];
+    }
+    if (!empty($pendingOrder['phone']) && $pendingOrder['phone'] !== '-') {
+        $savedPhone = (string)$pendingOrder['phone'];
+    }
+    if (!empty($pendingOrder['table_number'])) {
+        $savedTable = (string)$pendingOrder['table_number'];
+    }
+    if (!empty($pendingOrder['notes'])) {
+        $savedNotes = (string)$pendingOrder['notes'];
+    }
+    $isAlreadyConfirmed = ($pendingOrder['payment_status'] === 'confirmed');
 }
 
 // Build cart summary
@@ -136,6 +175,8 @@ require_once __DIR__ . '/includes/header.php';
         <div class="col-lg-7" data-aos="fade-right">
             <form id="checkoutForm" enctype="multipart/form-data">
                 <?= csrfField() ?>
+                <input type="hidden" name="pending_order_id" id="pendingOrderIdInput" value="<?= $pendingOrderId ?>">
+                <input type="hidden" name="pending_order_number" id="pendingOrderNumberInput" value="<?= e($pendingOrderNumber) ?>">
 
                 <!-- Customer Info -->
                 <div class="admin-card mb-4">
@@ -143,19 +184,19 @@ require_once __DIR__ . '/includes/header.php';
                     <div class="row g-3">
                         <div class="col-md-6">
                             <label class="form-label">Nama Lengkap <span class="text-danger">*</span></label>
-                            <input type="text" class="form-control" name="customer_name" id="customerName" required placeholder="Masukkan nama Anda">
+                            <input type="text" class="form-control" name="customer_name" id="customerName" required placeholder="Masukkan nama Anda" value="<?= e($savedName) ?>">
                         </div>
                         <div class="col-md-6">
                             <label class="form-label">Nomor HP <span class="text-danger">*</span></label>
-                            <input type="tel" class="form-control" name="phone" id="customerPhone" required placeholder="08xxxxxxxxxx">
+                            <input type="tel" class="form-control" name="phone" id="customerPhone" required placeholder="08xxxxxxxxxx" value="<?= e($savedPhone) ?>">
                         </div>
                         <div class="col-md-6">
                             <label class="form-label">Nomor Meja <small class="text-muted">(opsional)</small></label>
-                            <input type="text" class="form-control" name="table_number" id="tableNumber" placeholder="Contoh: 5">
+                            <input type="text" class="form-control" name="table_number" id="tableNumber" placeholder="Contoh: 5" value="<?= e($savedTable) ?>">
                         </div>
                         <div class="col-12">
                             <label class="form-label">Catatan Pesanan <small class="text-muted">(opsional)</small></label>
-                            <textarea class="form-control" name="notes" rows="2" placeholder="Contoh: tanpa es, less sugar, dll..."><?= e($_SESSION['order_notes'] ?? '') ?></textarea>
+                            <textarea class="form-control" name="notes" rows="2" placeholder="Contoh: tanpa es, less sugar, dll..."><?= e($savedNotes) ?></textarea>
                         </div>
                     </div>
                 </div>
@@ -174,7 +215,7 @@ require_once __DIR__ . '/includes/header.php';
                     <input type="hidden" name="payment_method" id="paymentMethodInput" value="qris" required>
 
                     <!-- QRIS Info -->
-                    <div id="qrisInfo" class="mt-4 text-center" style="display:block">
+                    <div id="qrisInfo" class="mt-4 text-center" style="display:<?= $isAlreadyConfirmed ? 'none' : 'block' ?>">
                         <h6 class="fw-700 mb-3"><i class="fa-solid fa-qrcode me-2" style="color:var(--primary)"></i>Scan QRIS</h6>
                         <?php if (!empty($settings['qris_image'])): ?>
                             <div>
@@ -195,8 +236,8 @@ require_once __DIR__ . '/includes/header.php';
                         <div class="mt-3">
                             <p class="text-muted mb-1">Total Pembayaran:</p>
                             <h4 class="fw-800" style="color:var(--primary)"><?= formatRupiah($total) ?></h4>
-                            <div class="small text-muted mt-1" id="qrisOrderRef" style="display:none">
-                                No. Tagihan: <strong id="qrisOrderNumber" style="color:var(--primary)">-</strong>
+                            <div class="small text-muted mt-1" id="qrisOrderRef" style="display:<?= $pendingOrderNumber !== '' ? 'block' : 'none' ?>">
+                                No. Tagihan: <strong id="qrisOrderNumber" style="color:var(--primary)"><?= $pendingOrderNumber !== '' ? '#' . e($pendingOrderNumber) : '-' ?></strong>
                             </div>
                         </div>
                         <div class="mt-3">
@@ -210,7 +251,7 @@ require_once __DIR__ . '/includes/header.php';
                         </div>
                     </div>
 
-                    <div id="paymentSuccessInfo" class="mt-4 text-center" style="display:none">
+                    <div id="paymentSuccessInfo" class="mt-4 text-center" style="display:<?= $isAlreadyConfirmed ? 'block' : 'none' ?>">
                         <div class="p-4 rounded-3" style="background:rgba(25, 135, 84, 0.1); border: 2px dashed #198754;">
                             <i class="fa-solid fa-circle-check fa-3x text-success mb-2"></i>
                             <h5 class="text-success fw-700 mb-0">Pembayaran Berhasil Dikonfirmasi</h5>
@@ -218,11 +259,11 @@ require_once __DIR__ . '/includes/header.php';
                         </div>
                     </div>
                     
-                    <input type="hidden" name="payment_verified" id="paymentVerified" value="0">
+                    <input type="hidden" name="payment_verified" id="paymentVerified" value="<?= $isAlreadyConfirmed ? '1' : '0' ?>">
 
                 </div>
 
-                <button type="submit" class="btn-primary-cafe w-100 justify-content-center d-flex py-3 fs-5" id="btnSubmitOrder" disabled>
+                <button type="submit" class="btn-primary-cafe w-100 justify-content-center d-flex py-3 fs-5" id="btnSubmitOrder" <?= $isAlreadyConfirmed ? '' : 'disabled' ?>>
                     <i class="fa-solid fa-paper-plane me-2"></i>Buat Pesanan
                 </button>
             </form>
@@ -261,8 +302,59 @@ const CSRF_TOKEN = '<?= generateCSRF() ?>';
 // Automatic Real-Time QRIS Payment Detection
 let paymentPollTimer = null;
 let syncDebounceTimer = null;
-let isPaymentConfirmed = false;
+let isPaymentConfirmed = <?= $isAlreadyConfirmed ? 'true' : 'false' ?>;
 let isCheckingPayment = false;
+
+function savePendingOrderLocal(orderId, orderNumber) {
+    if (!orderId || !orderNumber) return;
+    try {
+        localStorage.setItem('ashbab_pending_order', JSON.stringify({ id: orderId, order_number: orderNumber }));
+    } catch (e) {}
+    const idEl  = document.getElementById('pendingOrderIdInput');
+    const numEl = document.getElementById('pendingOrderNumberInput');
+    if (idEl)  idEl.value  = orderId;
+    if (numEl) numEl.value = orderNumber;
+}
+
+function clearPendingOrderLocal() {
+    try {
+        localStorage.removeItem('ashbab_pending_order');
+        localStorage.removeItem('ashbab_checkout_draft');
+    } catch (e) {}
+}
+
+function saveCheckoutDraft() {
+    try {
+        const draft = {
+            customer_name: document.getElementById('customerName')?.value || '',
+            phone:         document.getElementById('customerPhone')?.value || '',
+            table_number:  document.getElementById('tableNumber')?.value || '',
+            notes:         document.querySelector('textarea[name="notes"]')?.value || '',
+        };
+        localStorage.setItem('ashbab_checkout_draft', JSON.stringify(draft));
+    } catch (e) {}
+}
+
+// Restore form draft if fields are empty & persist active pending order in localStorage
+(function initCheckoutPersistence() {
+    <?php if ($pendingOrderId > 0 && $pendingOrderNumber !== ''): ?>
+    savePendingOrderLocal(<?= $pendingOrderId ?>, <?= json_encode($pendingOrderNumber) ?>);
+    <?php endif; ?>
+    try {
+        const raw = localStorage.getItem('ashbab_checkout_draft');
+        if (raw) {
+            const d = JSON.parse(raw);
+            const nameEl  = document.getElementById('customerName');
+            const phoneEl = document.getElementById('customerPhone');
+            const tableEl = document.getElementById('tableNumber');
+            const notesEl = document.querySelector('textarea[name="notes"]');
+            if (nameEl  && !nameEl.value  && d.customer_name) nameEl.value  = d.customer_name;
+            if (phoneEl && !phoneEl.value && d.phone)         phoneEl.value = d.phone;
+            if (tableEl && !tableEl.value && d.table_number)  tableEl.value = d.table_number;
+            if (notesEl && !notesEl.value && d.notes)         notesEl.value = d.notes;
+        }
+    } catch (e) {}
+})();
 
 function markPaymentAsConfirmed(orderNumber) {
     if (isPaymentConfirmed) return;
@@ -298,6 +390,10 @@ function checkPaymentStatus() {
             isCheckingPayment = false;
             if (!res.success) return;
 
+            if (res.order_id && res.order_number && res.payment_status !== 'rejected') {
+                savePendingOrderLocal(res.order_id, res.order_number);
+            }
+
             if (res.order_number) {
                 const refWrap = document.getElementById('qrisOrderRef');
                 const refNum  = document.getElementById('qrisOrderNumber');
@@ -310,6 +406,7 @@ function checkPaymentStatus() {
             if (res.payment_status === 'confirmed') {
                 markPaymentAsConfirmed(res.order_number);
             } else if (res.payment_status === 'rejected') {
+                clearPendingOrderLocal();
                 const waitText = document.getElementById('paymentWaitText');
                 if (waitText) {
                     waitText.textContent = 'Pembayaran ditolak. Silakan hubungi kasir.';
@@ -323,21 +420,25 @@ function checkPaymentStatus() {
 }
 
 // Start automatic polling immediately & every 1.5 seconds (plus on window focus)
-checkPaymentStatus();
-paymentPollTimer = setInterval(checkPaymentStatus, 1500);
-window.addEventListener('focus', checkPaymentStatus);
-document.addEventListener('visibilitychange', () => {
-    if (!document.hidden) checkPaymentStatus();
-});
+if (!isPaymentConfirmed) {
+    checkPaymentStatus();
+    paymentPollTimer = setInterval(checkPaymentStatus, 1500);
+    window.addEventListener('focus', checkPaymentStatus);
+    document.addEventListener('visibilitychange', () => {
+        if (!document.hidden) checkPaymentStatus();
+    });
+}
 
 // Sync customer details automatically as they type
 ['customerName', 'customerPhone', 'tableNumber'].forEach(id => {
     document.getElementById(id)?.addEventListener('input', () => {
+        saveCheckoutDraft();
         if (syncDebounceTimer) clearTimeout(syncDebounceTimer);
         syncDebounceTimer = setTimeout(checkPaymentStatus, 600);
     });
 });
 document.querySelector('textarea[name="notes"]')?.addEventListener('input', () => {
+    saveCheckoutDraft();
     if (syncDebounceTimer) clearTimeout(syncDebounceTimer);
     syncDebounceTimer = setTimeout(checkPaymentStatus, 600);
 });
@@ -359,6 +460,7 @@ document.getElementById('checkoutForm').addEventListener('submit', function(e) {
         .then(r => r.json())
         .then(res => {
             if (res.success) {
+                clearPendingOrderLocal();
                 Swal.fire({
                     icon: 'success',
                     title: 'Pesanan Dibuat! 🎉',

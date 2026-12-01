@@ -4,6 +4,9 @@
  * File: includes/navbar.php
  */
 $settings = getSettings();
+if (empty($_SESSION['cart'])) {
+    getActivePendingOrder(true);
+}
 $cartCount = 0;
 if (isset($_SESSION['cart'])) {
     foreach ($_SESSION['cart'] as $item) {

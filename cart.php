@@ -8,6 +8,7 @@ require_once __DIR__ . '/includes/functions.php';
 $pageTitle = 'Keranjang';
 $settings  = getSettings();
 $taxPct    = (float)($settings['tax_percent'] ?? 10);
+$activePendingOrder = getActivePendingOrder(true);
 
 // Build cart items with menu data
 $cartItems = [];
@@ -48,6 +49,27 @@ require_once __DIR__ . '/includes/header.php';
         </a>
         <h3 class="fw-800 mb-0">Keranjang Belanja</h3>
     </div>
+
+    <?php if ($activePendingOrder): ?>
+    <div class="alert d-flex flex-column flex-md-row align-items-md-center justify-content-between gap-3 mb-4 rounded-4 p-3"
+         style="background:rgba(255,215,0,.1);border:1.5px solid rgba(255,215,0,.45);color:#fff;">
+        <div>
+            <div class="fw-700" style="color:var(--primary)">
+                <i class="fa-solid fa-clock-rotate-left me-2"></i>Tagihan Checkout Aktif (#<?= e($activePendingOrder['order_number']) ?>)
+            </div>
+            <div class="small text-muted mt-1">
+                <?php if ($activePendingOrder['payment_status'] === 'confirmed'): ?>
+                    Pembayaran QRIS Anda sudah dikonfirmasi kasir. Silakan kembali ke halaman Checkout untuk menekan tombol <b>Buat Pesanan</b>.
+                <?php else: ?>
+                    Pesanan Anda masih tersimpan dan menunggu konfirmasi pembayaran QRIS oleh kasir.
+                <?php endif; ?>
+            </div>
+        </div>
+        <a href="<?= APP_URL ?>/checkout.php" class="btn-primary-cafe flex-shrink-0">
+            <i class="fa-solid fa-credit-card me-2"></i>Lanjutkan ke Checkout
+        </a>
+    </div>
+    <?php endif; ?>
 
     <?php if (empty($cartItems)): ?>
     <!-- Empty Cart -->

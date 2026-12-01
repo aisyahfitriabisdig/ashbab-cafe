@@ -8,7 +8,11 @@ require_once __DIR__ . '/../includes/functions.php';
 header('Content-Type: application/json');
 if ($_SERVER['REQUEST_METHOD'] !== 'POST') { jsonResponse(['success'=>false],405); }
 if (!verifyCSRF($_POST['csrf_token'] ?? '')) { jsonResponse(['success'=>false,'message'=>'Token tidak valid'],403); }
-if (empty($_SESSION['cart'])) { jsonResponse(['success'=>false,'message'=>'Keranjang kosong']); }
+
+ensureOrderSubmittedColumn();
+$existingOrder = getActivePendingOrder(true);
+
+if (empty($_SESSION['cart']) && !$existingOrder) { jsonResponse(['success'=>false,'message'=>'Keranjang kosong']); }
 
 $customerName   = clean($_POST['customer_name'] ?? '');
 $phone          = clean($_POST['phone']         ?? '');
@@ -22,48 +26,44 @@ if (!$customerName) { jsonResponse(['success'=>false,'message'=>'Nama pelanggan 
 if (!$phone)        { jsonResponse(['success'=>false,'message'=>'Nomor HP wajib diisi']); }
 if ($paymentMethod !== 'qris') { jsonResponse(['success'=>false,'message'=>'Metode pembayaran tidak valid']); }
 
-ensureOrderSubmittedColumn();
-
 // Cek apakah pesanan sudah terverifikasi pembayarannya oleh kasir di database
-$pendingId = isset($_SESSION['pending_order_id']) ? (int)$_SESSION['pending_order_id'] : 0;
-if ($pendingId > 0) {
-    $existingOrder = db()->fetch("SELECT * FROM orders WHERE id=?", [$pendingId]);
-    if ($existingOrder) {
-        if ($existingOrder['payment_status'] !== 'confirmed') {
-            jsonResponse(['success'=>false,'message'=>'Pembayaran Anda belum dikonfirmasi oleh kasir. Mohon tunggu konfirmasi pembayaran QRIS.']);
-        }
-
-        db()->execute(
-            "UPDATE orders SET customer_name=?, phone=?, table_number=?, notes=?, order_status='waiting', is_submitted=1, created_at=CURRENT_TIMESTAMP WHERE id=?",
-            [$customerName, $phone, $tableNumber ?: null, $notes ?: null, $pendingId]
-        );
-
-        db()->insert(
-            "INSERT INTO notifications (order_id,target,title,message) VALUES (?,?,?,?)",
-            [
-                $pendingId,
-                'admin',
-                "Pesanan Siap Diproses! 🔔",
-                "Pesanan #{$existingOrder['order_number']} dari {$customerName} (" . formatRupiah((float)$existingOrder['total_amount']) . ") telah selesai checkout."
-            ]
-        );
-
-        unset($_SESSION['cart'], $_SESSION['order_notes'], $_SESSION['pending_order_id']);
-
-        if (!isset($_SESSION['my_orders'])) {
-            $_SESSION['my_orders'] = [];
-        }
-        if (!in_array($existingOrder['order_number'], $_SESSION['my_orders'], true)) {
-            $_SESSION['my_orders'][] = $existingOrder['order_number'];
-        }
-
-        jsonResponse([
-            'success'      => true,
-            'message'      => 'Pesanan berhasil dibuat!',
-            'order_number' => $existingOrder['order_number'],
-            'order_id'     => (int)$existingOrder['id'],
-        ]);
+if ($existingOrder) {
+    $pendingId = (int)$existingOrder['id'];
+    if ($existingOrder['payment_status'] !== 'confirmed') {
+        jsonResponse(['success'=>false,'message'=>'Pembayaran Anda belum dikonfirmasi oleh kasir. Mohon tunggu konfirmasi pembayaran QRIS.']);
     }
+
+    db()->execute(
+        "UPDATE orders SET customer_name=?, phone=?, table_number=?, notes=?, order_status='waiting', is_submitted=1, created_at=CURRENT_TIMESTAMP WHERE id=?",
+        [$customerName, $phone, $tableNumber ?: null, $notes ?: null, $pendingId]
+    );
+
+    db()->insert(
+        "INSERT INTO notifications (order_id,target,title,message) VALUES (?,?,?,?)",
+        [
+            $pendingId,
+            'admin',
+            "Pesanan Siap Diproses! 🔔",
+            "Pesanan #{$existingOrder['order_number']} dari {$customerName} (" . formatRupiah((float)$existingOrder['total_amount']) . ") telah selesai checkout."
+        ]
+    );
+
+    unset($_SESSION['cart'], $_SESSION['order_notes'], $_SESSION['pending_order_id']);
+    clearPendingOrderCookie();
+
+    if (!isset($_SESSION['my_orders'])) {
+        $_SESSION['my_orders'] = [];
+    }
+    if (!in_array($existingOrder['order_number'], $_SESSION['my_orders'], true)) {
+        $_SESSION['my_orders'][] = $existingOrder['order_number'];
+    }
+
+    jsonResponse([
+        'success'      => true,
+        'message'      => 'Pesanan berhasil dibuat!',
+        'order_number' => $existingOrder['order_number'],
+        'order_id'     => (int)$existingOrder['id'],
+    ]);
 }
 
 jsonResponse(['success'=>false,'message'=>'Pembayaran belum terkonfirmasi di sistem. Mohon tunggu verifikasi pembayaran QRIS.']);
