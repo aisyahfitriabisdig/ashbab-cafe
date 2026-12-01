@@ -42,14 +42,14 @@ require_once __DIR__ . '/includes/header.php';
     </div>
 
     <!-- Category Filter -->
-    <div class="menu-filter text-center" data-aos="fade-up">
-        <a href="<?= APP_URL ?>/menu.php" class="filter-btn <?= $catId===0?'active':'' ?> me-2 mb-2">
-            <i class="fa-solid fa-border-all me-1"></i>Semua
+    <div class="menu-filter" id="menuCategoryFilter" data-aos="fade-up">
+        <a href="<?= APP_URL ?>/menu.php" class="filter-btn <?= $catId===0?'active':'' ?>">
+            <i class="fa-solid fa-border-all"></i><span>Semua</span>
         </a>
         <?php foreach ($categories as $cat): ?>
         <a href="<?= APP_URL ?>/menu.php?cat=<?= $cat['id'] ?>"
-           class="filter-btn <?= $catId===$cat['id']?'active':'' ?> me-2 mb-2">
-            <i class="fa-solid <?= e($cat['icon']) ?> me-1"></i><?= e($cat['name']) ?>
+           class="filter-btn <?= $catId===$cat['id']?'active':'' ?>">
+            <i class="fa-solid <?= e($cat['icon']) ?>"></i><span><?= e($cat['name']) ?></span>
         </a>
         <?php endforeach; ?>
     </div>
@@ -117,6 +117,60 @@ require_once __DIR__ . '/includes/header.php';
 <script>
     const APP_URL    = '<?= APP_URL ?>';
     const CSRF_TOKEN = '<?= generateCSRF() ?>';
+
+    // Horizontal scroll UX for category filter (wheel scroll, drag-to-scroll, active item auto-center)
+    (function initCategoryScroll() {
+        const filterEl = document.getElementById('menuCategoryFilter');
+        if (!filterEl) return;
+
+        // Center active category in view on load
+        const activeBtn = filterEl.querySelector('.filter-btn.active');
+        if (activeBtn) {
+            setTimeout(() => {
+                activeBtn.scrollIntoView({ behavior: 'smooth', inline: 'center', block: 'nearest' });
+            }, 100);
+        }
+
+        // Support vertical mouse wheel to scroll horizontally when overflowing
+        filterEl.addEventListener('wheel', (e) => {
+            if (filterEl.scrollWidth > filterEl.clientWidth && Math.abs(e.deltaY) > Math.abs(e.deltaX)) {
+                e.preventDefault();
+                filterEl.scrollLeft += e.deltaY;
+            }
+        }, { passive: false });
+
+        // Support smooth click-and-drag scrolling on desktop
+        let isDown = false, startX = 0, scrollLeft = 0, moved = false;
+        filterEl.addEventListener('mousedown', (e) => {
+            if (filterEl.scrollWidth <= filterEl.clientWidth) return;
+            isDown = true;
+            moved = false;
+            startX = e.pageX - filterEl.offsetLeft;
+            scrollLeft = filterEl.scrollLeft;
+            filterEl.classList.add('is-dragging');
+        });
+        window.addEventListener('mouseup', () => {
+            if (!isDown) return;
+            isDown = false;
+            filterEl.classList.remove('is-dragging');
+        });
+        filterEl.addEventListener('mousemove', (e) => {
+            if (!isDown) return;
+            const x = e.pageX - filterEl.offsetLeft;
+            const walk = (x - startX) * 1.3;
+            if (Math.abs(x - startX) > 6) moved = true;
+            if (moved) {
+                e.preventDefault();
+                filterEl.scrollLeft = scrollLeft - walk;
+            }
+        });
+        filterEl.addEventListener('click', (e) => {
+            if (moved) {
+                e.preventDefault();
+                moved = false;
+            }
+        }, true);
+    })();
 
     function showDetail(menuId) {
         const modal = new bootstrap.Modal(document.getElementById('menuDetailModal'));

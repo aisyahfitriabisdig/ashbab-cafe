@@ -549,25 +549,80 @@ a:hover { color: var(--secondary); }
     }
 }
 
-.menu-filter { margin-bottom: 40px; }
+.menu-filter {
+    display: flex;
+    flex-wrap: nowrap;
+    align-items: center;
+    justify-content: flex-start;
+    gap: 10px;
+    width: max-content;
+    max-width: 100%;
+    margin: 0 auto 36px;
+    padding: 6px 4px 12px;
+    overflow-x: auto;
+    overflow-y: hidden;
+    -webkit-overflow-scrolling: touch;
+    scroll-behavior: smooth;
+    scrollbar-width: thin;
+    scrollbar-color: rgba(255, 215, 0, 0.35) rgba(255, 255, 255, 0.06);
+}
+
+.menu-filter.is-dragging {
+    scroll-behavior: auto;
+    cursor: grabbing;
+    user-select: none;
+}
+
+.menu-filter::-webkit-scrollbar {
+    height: 5px;
+}
+
+.menu-filter::-webkit-scrollbar-track {
+    background: rgba(255, 255, 255, 0.06);
+    border-radius: 999px;
+}
+
+.menu-filter::-webkit-scrollbar-thumb {
+    background: rgba(255, 215, 0, 0.35);
+    border-radius: 999px;
+}
+
+.menu-filter::-webkit-scrollbar-thumb:hover {
+    background: var(--primary);
+}
 
 .filter-btn {
-    background: transparent;
-    border: 2px solid var(--border);
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    gap: 7px;
+    flex: 0 0 auto;
+    white-space: nowrap;
+    text-decoration: none;
+    background: rgba(255, 255, 255, 0.03);
+    border: 1.5px solid var(--border);
     color: var(--text-muted);
-    padding: 8px 20px;
+    padding: 9px 18px;
     border-radius: 50px;
-    font-size: 0.9rem;
+    font-size: 0.88rem;
     font-weight: 500;
+    line-height: 1.2;
     cursor: pointer;
     transition: var(--transition);
     font-family: 'Poppins', sans-serif;
+}
+
+.filter-btn i {
+    font-size: 0.85rem;
+    flex-shrink: 0;
 }
 
 .filter-btn:hover, .filter-btn.active {
     background: var(--primary);
     border-color: var(--primary);
     color: #111;
+    font-weight: 600;
+    box-shadow: 0 4px 14px rgba(255, 215, 0, 0.22);
 }
 
 .menu-card {
@@ -1401,22 +1456,14 @@ a:hover { color: var(--secondary); }
 
     /* Category Filter */
     .menu-filter {
-        display: flex;
-        flex-wrap: nowrap;
-        overflow-x: auto;
-        white-space: nowrap;
-        padding-bottom: 10px;
+        padding: 4px 2px 10px;
         margin-bottom: 28px;
         gap: 8px;
-        justify-content: flex-start;
-        -webkit-overflow-scrolling: touch;
     }
     .menu-filter::-webkit-scrollbar { height: 4px; }
     .menu-filter .filter-btn {
-        flex-shrink: 0;
-        margin: 0 !important;
-        padding: 7px 16px;
-        font-size: 0.84rem;
+        padding: 8px 15px;
+        font-size: 0.83rem;
     }
 
     .about-badge-float {

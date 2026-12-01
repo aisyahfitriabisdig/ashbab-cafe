@@ -56,7 +56,7 @@ if ($envAppUrl) {
     define('APP_URL', 'http://localhost/ashbab-cafe');
 }
 
-define('APP_VERSION', '1.6.1');
+define('APP_VERSION', '1.6.2');
 
 // ============================================================
 // Path Configuration
